@@ -1,4 +1,19 @@
-# OpenQPEP Core Protocol Changelog — Official Release `v1.2.9`
+# OpenQPEP Core Protocol Changelog — Official Release `v1.3.0`
+
+## Official Release `v1.3.0` (2026-11-29) — Phase 3 Launch: Stateless Multi-Layer FORS + XMSS Hypertree (`QHS-512 v2`)
+
+- **Stateless Multi-Layer FORS + `d`-Layer XMSS Hypertree (`calyx_qpep/hashsig/fors_hypertree.py`, `qhs_512_hypertree.py`, `hashsig/__init__.py`):**
+  - Implemented FIPS 205 / SLH-DSA-class **FORS (Forest of Random Subsets) + `d`-layer XMSS Hypertree** over 24-round `qSponge-512` across three canonical profiles eliminating few-time leaf-collision limits for unlimited stateless signing:
+    - `QHS2-H32`: `h=32` (`d=8 × h'=4`, `k=16, a=8` → $2^{32}$ FORS instances, 128-bit FORS, `22,820 B` sig)
+    - `QHS2-H48`: `h=48` (`d=12 × h'=4`, `k=24, a=8` → $2^{48}$ FORS instances, 192-bit FORS, `34,212 B` sig)
+    - `QHS2-H64`: `h=64` (`d=16 × h'=4`, `k=32, a=8` → $2^{64}$ FORS instances, 256-bit FORS, `45,604 B` sig)
+  - Used tweakable per-node FORS hashes (`CALYX-QHS2-FORS-*-v1.3.0|`) and domain-separated per-subtree seeds (`CALYX-QHS2-SUBTREE-*-v1.3.0|`) dispatching every XMSS layer directly into `libopenqpep`'s 4-way AVX2/portable SIMD C99 WOTS+ & zero-heap TreeHash engine (`qhs_c.c`) with parallel multi-core layer signing (`ThreadPoolExecutor`) and 100% bit-exact Pure-Python fallback under `OPENQPEP_DISABLE_NATIVE=1`.
+  - Preserved 100% `v1.0.0`–`v1.2.9` single-tree XMSS (`h=4`, `65 B` PK / `97 B` SK) Golden KAT compatibility via disjoint `b"QH2" + profile_id` headers (`68 B` PK / `100 B` SK) with transparent dispatch inside `QHS512HypertreeEngine`, hedged stuck-RNG resistance, `SecretBuffer` scrubbing, and mandatory Verify-Before-Emit Fault-Guard (`QPEPFaultGuardError`).
+- **Active Security Audit & ABI Bump (`calyx_qpep/audit/attack_sim.py`, `include/openqpep.h`):**
+  - Extended `simulate_multi_suite_fault_injection_attack()` with `QHS-512 v2` Fault-Guard verification (`84/84` defended active adversarial trials across 9 attack families) and bumped `OPENQPEP_ABI_VERSION` to `0x00010300U` (`"1.3.0"`, `108/108` exported symbols).
+- **Verification:** Added 8-test suite `tests/test_v130_qhs512_v2_fors.py` verifying all 3 profiles (`h=32/48/64`), bit-exact Native C99 / parallel workers / Pure-Python parity, exhaustive FORS & per-layer hypertree tamper rejection, stuck-RNG hedged immunity, Fault-Guard enforcement, `2^64` collision-free stateless signing, Native C99 SIMD speedup, `make clean all test test-san test-san-portable`, 10/10 Native C99 + 10/10 Pure-Python Golden KATs, `84/84` `openqpep audit`, and `233/233` unit & AST tests.
+
+---
 
 ## Official Release `v1.2.9` (2026-11-26) — Phase 2 Consolidation: Performance Benchmark Refresh & Native/Pure-Python Parity Gate
 

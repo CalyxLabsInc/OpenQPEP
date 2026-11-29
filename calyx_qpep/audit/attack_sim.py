@@ -1,5 +1,5 @@
 """
-OpenQPEP Active Cryptographic Attack Simulator (Official Release 1.2.9 — Phase 1 Consolidation).
+OpenQPEP Active Cryptographic Attack Simulator (Official Release 1.3.0 — Phase 1 Consolidation).
 Simulates real-world adversarial attacks across the full Phase 1 security surface:
   1. Ciphertext malleability / chosen-ciphertext attacks against Fujisaki-Okamoto (`QLX`)
   2. Rowhammer/glitch fault injection inside `QVSEngine.sign` (`QPEPFaultGuardError`)
@@ -434,12 +434,20 @@ def simulate_multi_suite_fault_injection_attack() -> Dict[str, Any]:
         except QPEPFaultGuardError:
             defended += 1
 
-    # 2. QHS-512 hash-based hypertree fault guard
+    # 2. QHS-512 hash-based hypertree fault guard (both v1 XMSS and v2 FORS+Hypertree)
     _, qhs_sk = QHS512HypertreeEngine.keygen()
     trials += 1
     with patch.object(QHS512HypertreeEngine, "verify", return_value=False):
         try:
             QHS512HypertreeEngine.sign(qhs_sk, msg)
+        except QPEPFaultGuardError:
+            defended += 1
+
+    _, qhs2_sk = QHS512HypertreeEngine.keygen(profile="QHS2-H32")
+    trials += 1
+    with patch("calyx_qpep.hashsig.fors_hypertree.FORSHypertreeEngine.verify", return_value=False):
+        try:
+            QHS512HypertreeEngine.sign(qhs2_sk, msg, hedged=False)
         except QPEPFaultGuardError:
             defended += 1
 

@@ -1,4 +1,4 @@
-"""OpenQPEP Official Release 1.2.9 — Deterministic Reproducible Build Manifest & SPDX-2.3 SBOM Generator."""
+"""OpenQPEP Official Release 1.3.0 — Deterministic Reproducible Build Manifest & SPDX-2.3 SBOM Generator."""
 import hashlib
 from pathlib import Path
 from typing import Any, Dict

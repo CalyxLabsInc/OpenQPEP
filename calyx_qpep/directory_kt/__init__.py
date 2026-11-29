@@ -1,4 +1,4 @@
-"""QPEP-KT Verifiable Append-Only Key Transparency Log (Official Release 1.2.9)."""
+"""QPEP-KT Verifiable Append-Only Key Transparency Log (Official Release 1.3.0)."""
 from .merkle_log import (
     KeyTransparencyLog,
     verify_consistency_proof,

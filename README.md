@@ -1,6 +1,6 @@
-# OpenQPEP by Calyx Labs Inc. — Official Release `v1.2.9` (`OpenQPEP/1.2.9`)
+# OpenQPEP by Calyx Labs Inc. — Official Release `v1.3.0` (`OpenQPEP/1.3.0`)
 
-**Protocol Version:** `OpenQPEP/1.2.9` (`Official Release 1.2.9`, PEP 440 `1.2.9`, **Phase 2 Complete — Native C99 / SIMD SDK Benchmark Refresh & 100% Native/Pure-Python Parity Gate**, upgraded from **Official Release `1.2.8`**)  
+**Protocol Version:** `OpenQPEP/1.3.0` (`Official Release 1.3.0`, PEP 440 `1.3.0`, **Phase 3 Beyond-LWE & Stateless Hash-Based Crypto — Multi-Layer FORS + XMSS Hypertree `QHS-512 v2`**, upgraded from **Official Release `1.2.9`**)  
 **Creator & Lead Architect:** Tristen Martinez (Calyx Labs Inc., Cleveland, Ohio)  
 **Repository:** https://github.com/CalyxLabsInc/OpenQPEP  
 **Public Key Directory & QPEP-KT:** https://qpepkeys.calyxlabsinc.org  
@@ -10,10 +10,17 @@
 
 OpenQPEP is a modern, quantum-proof encryption, authentication, and messaging protocol engineered to replace legacy OpenPGP (RFC 4880 / RFC 9580) as a worldwide standard—with provable multi-assumption post-quantum security, constant-time native C99/Rust/WASM/Go performance, and 100% deterministic Known Answer Test (KAT) verification.
 
-## Official Release `v1.2.9` Highlights (Phase 2 Consolidation — Performance Benchmark Refresh & Native/Pure-Python Parity Gate)
+## Official Release `v1.3.0` Highlights (Stateless Multi-Layer FORS + XMSS Hypertree — `QHS-512 v2`)
 
-- **100% Official `v1.0.x`–`v1.2.x` Interoperability (`1.0.0`–`1.2.8` ↔ `1.2.9`):** Preserves complete Wire Format v5 (`\x89QPE\x05\x00`), Compact TLV v5.1 (`\x89QPE\x05\x01`), Stream v5 (`\x89QPS\x05\x00`), and `kdf_version: 4` compatibility across all Official Public Stable Releases while continuing to hard-reject all retired pre-release formats (`-rc`, `-pc`, `-beta`, Wire v1–v4, `kdf_version < 4`) with `QPEPLegacyProtocolError`.
-- **Phase 2 Complete Native C99 / SIMD SDK (`libopenqpep v1.2.9`, `OPENQPEP_ABI_VERSION = 0x00010209U`, `108/108` Exported APIs):**
+- **100% Official `v1.0.x`–`v1.3.x` Interoperability (`1.0.0`–`1.2.9` ↔ `1.3.0`):** Preserves complete Wire Format v5 (`\x89QPE\x05\x00`), Compact TLV v5.1 (`\x89QPE\x05\x01`), Stream v5 (`\x89QPS\x05\x00`), `kdf_version: 4`, and `v1.0.0` single-tree `QHS-512` (`h=4`) Golden KAT compatibility across all Official Public Stable Releases while continuing to hard-reject all retired pre-release formats (`-rc`, `-pc`, `-beta`, Wire v1–v4, `kdf_version < 4`) with `QPEPLegacyProtocolError`.
+- **Stateless Multi-Layer FORS + `d`-Layer XMSS Hypertree (`QHS-512 v2`, `calyx_qpep/hashsig/fors_hypertree.py`):**
+  - Introduces FIPS 205 / SLH-DSA-class stateless hash-based signatures over 24-round `qSponge-512` eliminating few-time leaf-collision limits for unlimited stateless signing across three profiles:
+    - **`QHS2-H32`** (`h=32`, `d=8 × h'=4`, `k=16, a=8` → $2^{32}$ FORS instances, 128-bit FORS, `22,820 B` sig)
+    - **`QHS2-H48`** (`h=48`, `d=12 × h'=4`, `k=24, a=8` → $2^{48}$ FORS instances, 192-bit FORS, `34,212 B` sig)
+    - **`QHS2-H64`** (`h=64`, `d=16 × h'=4`, `k=32, a=8` → $2^{64}$ FORS instances, 256-bit FORS NIST Category 5, `45,604 B` sig)
+  - Dispatches every XMSS subtree layer through domain-separated `(layer, tree_addr)` seeds into `libopenqpep`'s 4-way AVX2/portable SIMD C99 WOTS+ & zero-heap TreeHash engine (`qhs_c.c`) with multi-core parallel layer signing, `SecretBuffer` secret scrubbing, hedged stuck-RNG resistance, mandatory Verify-Before-Emit Fault-Guard (`QPEPFaultGuardError`), and 100% bit-exact Pure-Python parity under `OPENQPEP_DISABLE_NATIVE=1`.
+  - Uses strictly disjoint 4-byte `b"QH2" + profile_id` wire headers (`68 B` PK / `100 B` SK) transparently supported by `QHS512HypertreeEngine` alongside legacy `v1.0.0` `h=4` keys (`65 B` PK / `97 B` SK).
+- **Phase 2 Complete Native C99 / SIMD SDK (`libopenqpep v1.3.0`, `OPENQPEP_ABI_VERSION = 0x00010300U`, `108/108` Exported APIs):**
   - **Refreshed 10-Suite Comparative Benchmark Harness (`benchmarks/bench_suites.py`, `benchmarks/benchmark_results.json`):** Process-isolated Native C99/SIMD (`libopenqpep` AVX2) vs Pure-Python (`OPENQPEP_DISABLE_NATIVE=1`) telemetry measuring keygen, encaps/encrypt, decaps/decrypt, sign, verify, total speedup, and independent Peak RSS across all 10 suites (`37.24–40.72 MiB` Peak RSS, up to **`118.27x`** total suite speedup and **`406.2x`** keygen speedup).
   - **Locked 100% Native C99 ↔ Pure-Python Parity Gate (`tests/test_v129_c99_parity.py`, `.github/workflows/ci.yml`):** Enforces 10/10 Golden KAT identity across both backends with zero `mlock` leaks, full bidirectional Native↔Pure-Python cross-backend encrypt/decrypt & sign/verify across all 10 suites, deterministic byte-exact parity across all 9 accelerated primitive families under `deterministic_urandom`, and CI enforcement of both Phase 1 (`test_v119_phase1_audit.py`) and Phase 2 (`test_v129_c99_parity.py`) gates alongside `ASan`+`LSan`+`UBSan` sanitizers.
   - **Complete Phase 2 C99 Stack (`v1.2.0`–`v1.2.9`):** Public ABI header `include/openqpep.h`, strict ISO C99 `-Wall -Wextra -Werror -Wpedantic -fvisibility=hidden` Makefile & CMake builds (`libopenqpep.so` + `libopenqpep.a` + `openqpep.pc`), standalone 24-round `keccak_f1600.c`, KyberSlash-free `poly_ring_c.c` + fused `ntt_3329.c` + Solinas-Barrett `ntt_8380417.c`, O(1)-RAM row-streamed `plain_lwe_c.c`, branchless $\mathrm{GF}(2^{10})$ Binary Goppa & Patterson `goppa_c.c`, branchless $\mathrm{GF}(2^{127})$ LRPC & constant-time Gauss-Jordan UOV $\mathrm{GF}(256)$ `rank_uov_c.c`, zero-heap Wire v5/v5.1 + streaming `CC-512` CMT-4/SIV + constant-time `wire_c.c`/`pentad_accel.c`, 4-way AVX2/portable SIMD `QHS-512` WOTS+ & parallel XMSS `qhs_c.c`, and standalone 108/108-API ASan/UBSan self-test harness `test_openqpep_c.c`.
@@ -38,7 +45,7 @@ Measured via `python3 benchmarks/bench_suites.py --compare --isolate` (process-i
 | **CIF-SQI-512** *(QHS-512 C99; CSIDH Py)* | All Devices | 342.12 / 306.82 ms | 637.99 / 432.93 ms | 217.97 / 214.15 ms | **6.88** / 35.53 ms | **0.61** / 1.44 ms | **5.16x** *(Sign)* | 39.54 MiB |
 | **CSP-Omega** *(4/5 C99; CSIDH Py)* | HIGH-TIER (`>= 12 GB`) | **429.23** / 706.01 ms | 515.34 / 439.27 ms | 249.80 / 234.85 ms | **5,877.24** / 10,884.41 ms | **2,040.02** / 2,211.84 ms | **1.59x** | 40.72 MiB |
 
-## All 10 Canonical OpenQPEP Post-Quantum Suites (`v1.2.9`)
+## All 10 Canonical OpenQPEP Post-Quantum Suites (`v1.3.0`)
 
 | Canonical Suite Name | KEM + Signature | Mathematical Family | Hardware Classification |
 | :--- | :--- | :--- | :--- |
@@ -59,7 +66,7 @@ Measured via `python3 benchmarks/bench_suites.py --compare --isolate` (process-i
 # 1. Build Native C99 / SIMD SDK & Run Standalone C99 Self-Test Harness + ASan/UBSan Gate
 make -C calyx_qpep/native/csrc clean all test test-san test-san-portable
 
-# 2. Install OpenQPEP Official Release 1.2.9
+# 2. Install OpenQPEP Official Release 1.3.0
 pip install -e .
 
 # 3. Verify All 10 Deterministic Golden KAT Suites (Native C99 & Pure-Python)
@@ -83,7 +90,7 @@ openqpep
 ## Specifications & Documentation
 
 - [WIRE_FORMAT_V5_SPEC.md](WIRE_FORMAT_V5_SPEC.md) — Official Binary Wire Format v5 / Compact TLV v5.1 / Stream v5 Specification
-- [specs/OPENQPEP_v1.2.9_OFFICIAL_RELEASE_SPEC.md](specs/OPENQPEP_v1.2.9_OFFICIAL_RELEASE_SPEC.md) — Official Release `v1.2.9` Phase 2 Frozen Wire v5 & C99 SDK ABI Specification
+- [specs/OPENQPEP_v1.3.0_OFFICIAL_RELEASE_SPEC.md](specs/OPENQPEP_v1.3.0_OFFICIAL_RELEASE_SPEC.md) — Official Release `v1.3.0` Phase 3 Frozen Wire v5, QHS-512 v2 FORS+Hypertree & C99 SDK ABI Specification
 - [calyx_qpep/native/csrc/include/openqpep.h](calyx_qpep/native/csrc/include/openqpep.h) — Public C99/C++ SDK ABI Header
 - [benchmarks/benchmark_results.json](benchmarks/benchmark_results.json) — Verified 10-Suite Native C99 vs Pure-Python Comparative Benchmarks
 - [CHANGELOG.md](CHANGELOG.md) — Official Release Changelog

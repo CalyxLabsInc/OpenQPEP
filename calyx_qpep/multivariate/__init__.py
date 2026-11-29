@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.2.9 (v1.2.9)
+# OpenQPEP Official Release 1.3.0 (v1.3.0)
 """OpenQPEP Multivariate Quadratic Signature Plugin (QMQ-512 over GF(256))."""
 from .qmq_512 import MultivariateQuadraticEngine
 

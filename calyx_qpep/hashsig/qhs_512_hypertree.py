@@ -1,10 +1,10 @@
-# OpenQPEP Official Release 1.2.9 (v1.2.9)
+# OpenQPEP Official Release 1.3.0 (v1.3.0)
 """
 Family 5 of Calyx Sovereign-Pentad (CSP-Omega): Stateless Hash-Based Signature Hypertree
 (QHS-512: WOTS+ Winternitz Chains + XMSS Merkle Authentication Path over 24-round qSponge-512).
 Zero algebraic structure, zero trapdoors—unforgeability reduces strictly to Keccak-f[1600] one-wayness.
 
-v1.2.9 Native C99 / SIMD Acceleration:
+v1.3.0 Native C99 / SIMD Acceleration:
   - Transparently dispatches WOTS+ chaining, 4-way SIMD Keccak-f[1600] leaf generation, O(h)-stack
     TreeHash, and signing/verification to `libopenqpep` (`qhs_c.c`) while preserving 100% bit-exact
     Pure-Python fallback under `OPENQPEP_DISABLE_NATIVE=1`.
@@ -31,6 +31,13 @@ from ..native.loader import (
 from ..primitives.consttime import ct_eq
 from ..primitives.qsponge import qsponge_512, qsponge_var
 from ..primitives.zeroize import SecretBuffer
+from .fors_hypertree import (
+    QHS2_PROFILES,
+    QHS2_PROFILE_BY_HEIGHT,
+    FORSHypertreeEngine,
+    is_qhs2_public_key,
+    is_qhs2_secret_key,
+)
 
 WOTS_W = 16       # 4-bit Winternitz digits (0..15)
 WOTS_N = 32       # 256-bit chain nodes (derived from qSponge-512)
@@ -154,12 +161,22 @@ def _parallel_treehash_native(
 class QHS512HypertreeEngine:
     """
     Stateless WOTS+ + XMSS Merkle Hypertree Signature Engine over qSponge-512 (QHS-512).
-    Default tree height h=4 (16 leaves) in pure-Python reference mode for instant execution;
-    scales smoothly to high-height hypertrees under native C99 4-way SIMD + multi-core TreeHash.
+    Supports BOTH:
+      1. v1.0.0–v1.2.x single-tree XMSS (`profile=None`, default `height=4`, 65 B PK / 97 B SK)
+         preserving 100% bit-exact Golden KAT & backwards interoperability.
+      2. v1.3.0 QHS-512 v2 Multi-Layer FORS + d-Layer XMSS Hypertree (`profile="QHS2-H32"`,
+         `"QHS2-H48"`, `"QHS2-H64"`, or `height in (32, 48, 64)` — 68 B PK / 100 B SK),
+         eliminating few-time leaf-collision ceilings for unlimited stateless signing.
     """
 
+    V2_PROFILES = QHS2_PROFILES
+
     @staticmethod
-    def keygen(height: int = 4, *, workers: int = 0) -> Tuple[bytes, bytes]:
+    def keygen(height: int = 4, *, workers: int = 0, profile: Optional[str] = None) -> Tuple[bytes, bytes]:
+        if profile is not None:
+            return FORSHypertreeEngine.keygen(profile=profile)
+        if not isinstance(height, bool) and isinstance(height, int) and height in QHS2_PROFILE_BY_HEIGHT:
+            return FORSHypertreeEngine.keygen(profile=QHS2_PROFILE_BY_HEIGHT[height].name)
         h = _validate_height(height)
         sk_seed = os.urandom(32)
         pub_seed = os.urandom(32)
@@ -195,13 +212,16 @@ class QHS512HypertreeEngine:
     @staticmethod
     def sign(sk: bytes, message: bytes, *, hedged: bool = True, rnd: Optional[bytes] = None, workers: int = 0) -> bytes:
         """
-        Signs `message` with QHS-512 WOTS+ + XMSS Hypertree:
+        Signs `message` with QHS-512 (automatically dispatching v2 FORS+Hypertree 100-byte keys
+        and v1 single-tree XMSS 97-byte keys):
           - Default `hedged=True` hedges `opt_rand` over (sk_seed || os.urandom(32) || pub_seed || root || message)
             so weak/stuck RNGs cannot cause nonce reuse across distinct messages.
           - Enforces mandatory Verify-Before-Emit Fault-Guard (`QPEPFaultGuardError`).
         """
+        if is_qhs2_secret_key(sk):
+            return FORSHypertreeEngine.sign(sk, message, hedged=hedged, rnd=rnd, workers=workers)
         if not isinstance(sk, (bytes, bytearray, memoryview)) or len(sk) != 97:
-            raise ValueError("Invalid QHS-512 secret key length (expected 97 bytes).")
+            raise ValueError("Invalid QHS-512 secret key length (expected 97 bytes for v1 XMSS or 100 bytes for v2 FORS+Hypertree).")
         if rnd is not None:
             if not isinstance(rnd, (bytes, bytearray, memoryview)) or len(rnd) != 32:
                 raise ValueError("QHS-512 hedged signing rnd must be exactly 32 bytes.")
@@ -308,6 +328,8 @@ class QHS512HypertreeEngine:
 
     @staticmethod
     def verify(pk: bytes, message: bytes, signature: bytes) -> bool:
+        if is_qhs2_public_key(pk):
+            return FORSHypertreeEngine.verify(pk, message, signature)
         if not isinstance(pk, (bytes, bytearray, memoryview)) or len(pk) != 65:
             return False
         if not isinstance(signature, (bytes, bytearray, memoryview)):
