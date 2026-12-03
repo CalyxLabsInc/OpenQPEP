@@ -1,6 +1,6 @@
 /*
  * OpenQPEP Native C99 / SIMD Binary Goppa GF(2^10) & Syndrome Accelerator (CGM-8192 / CULC-2048 / CSP-Omega)
- * Official Release 1.3.0 (v1.3.0) — Calyx Labs Inc. (CPOSLS-1.0)
+ * Official Release 1.3.1 (v1.3.1) — Calyx Labs Inc. (CPOSLS-1.0)
  *
  * Implements Family 2 of Calyx Sovereign-Pentad (CSP-Omega) & Calyx Goppa-Monolith (CGM-8192):
  *   - 100% branchless, table-free, cache-timing-immune GF(2^10) field arithmetic mod x^10 + x^3 + 1 (0x409):
@@ -237,34 +237,31 @@ static void poly_gcd(gf10_poly_t *out, const gf10_poly_t *a_in, const gf10_poly_
     *out = a;
 }
 
-static int poly_inv_mod(gf10_poly_t *out, const gf10_poly_t *a, const gf10_poly_t *m) {
-    gf10_poly_t r0 = *m;
-    gf10_poly_t r1;
-    poly_mod(&r1, a, m);
-    gf10_poly_t t0, t1, q, r2, qt1, t2;
-    poly_zero(&t0);
-    poly_zero(&t1);
-    t1.c[0] = 1U;
+/* Branchless 32-bit constant-time predicates (zero data-dependent branches) */
+static inline uint32_t ct_nz_u32(uint32_t x) {
+    return (x | (0U - x)) >> 31;
+}
 
-    while (!poly_is_zero(&r1)) {
-        poly_divmod(&q, &r2, &r0, &r1);
-        r0 = r1;
-        r1 = r2;
-        poly_mul(&qt1, &q, &t1);
-        poly_add(&t2, &t0, &qt1);
-        t0 = t1;
-        t1 = t2;
+static inline uint32_t ct_eq_u32(uint32_t a, uint32_t b) {
+    return 1U ^ ct_nz_u32(a ^ b);
+}
+
+/* Returns 1 iff a <= b for values a, b < 2^31 */
+static inline uint32_t ct_le_u32(uint32_t a, uint32_t b) {
+    return 1U ^ ((b - a) >> 31);
+}
+
+/* Constant-time SWAR Hamming weight of a 128-byte (1,024-bit) error vector */
+static uint32_t ct_hamming_weight_128(const uint8_t buf[128]) {
+    uint32_t wt = 0U;
+    for (size_t i = 0U; i < 128U; i++) {
+        uint32_t x = (uint32_t)buf[i];
+        x = (x & 0x55U) + ((x >> 1) & 0x55U);
+        x = (x & 0x33U) + ((x >> 2) & 0x33U);
+        x = (x + (x >> 4)) & 0x0FU;
+        wt += x;
     }
-    if (r0.len != 1U || r0.c[0] == 0U) {
-        return 0;
-    }
-    uint16_t inv_r0 = openqpep_gf2m10_inv(r0.c[0]);
-    for (size_t i = 0U; i < t0.len; i++) {
-        t0.c[i] = openqpep_gf2m10_mul(t0.c[i], inv_r0);
-    }
-    poly_trim(&t0);
-    *out = t0;
-    return 1;
+    return wt;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -484,9 +481,17 @@ OPENQPEP_API int openqpep_goppa_chien_search(
 }
 
 /* ------------------------------------------------------------------------- */
-/* Full Patterson Algebraic Decoding Pipeline over GF(2^10)[x]               */
+/* Fixed-Iteration Constant-Time Berlekamp-Massey Binary Goppa Decoder       */
 /* ------------------------------------------------------------------------- */
 
+/*
+ * Constant-time Classic McEliece (Bernstein-Chou-Schwabe) double-length Berlekamp-Massey
+ * algebraic decoder for binary Goppa codes Gamma(L, g) == Gamma(L, g^2) over GF(2^10):
+ *   1. Fixed 320 x 64 branchless double-length syndrome computation s_i = sum_j syn_j * alpha_j^i / g(alpha_j)^2.
+ *   2. Fixed 64-iteration branchless Berlekamp-Massey synthesis (zero early exits, zero variable loops).
+ *   3. Fixed 33 x 33 branchless degree-L polynomial reversal into sigma[0..32] (handles alpha == 0 & all w <= 32).
+ *   4. Constant-iteration 1024-point branchless Chien root search & SWAR Hamming weight verification.
+ */
 OPENQPEP_API int openqpep_goppa_patterson_decode(
     const uint16_t g_in[33],
     const uint16_t support[1024],
@@ -498,148 +503,105 @@ OPENQPEP_API int openqpep_goppa_patterson_decode(
         return OPENQPEP_ERR_NULL_PTR;
     }
 
-    gf10_poly_t g, s_poly, s_inv, x_poly, t_poly, sigma;
-    gf10_poly_t g0, g1, g1_inv, sqrt_x, t_even, t_odd, r_poly;
-    gf10_poly_t r0, r1, b0, b1, q, r2, qb1, b2, r1_sq, b1_sq, xb1_sq, tmp;
-
-    poly_zero(&g);
+    uint16_t g[OPENQPEP_GOPPA_T + 1U];
     for (size_t i = 0U; i <= OPENQPEP_GOPPA_T; i++) {
-        g.c[i] = (uint16_t)(g_in[i] & GF10_MASK);
+        g[i] = (uint16_t)(g_in[i] & GF10_MASK);
     }
-    g.len = (size_t)OPENQPEP_GOPPA_T + 1U;
-    poly_trim(&g);
-    if (g.len != (size_t)OPENQPEP_GOPPA_T + 1U) {
+    if (g[OPENQPEP_GOPPA_T] == 0U) {
+        openqpep_explicit_bzero(g, sizeof(g));
         return OPENQPEP_ERR_INVALID_LEN;
     }
 
-    /* 1. Branchless syndrome polynomial S(x) = sum_{j<320} syn_j * (x + alpha_j)^-1 mod g(x) */
-    poly_zero(&s_poly);
-    s_poly.len = OPENQPEP_GOPPA_T;
+    /* 1. Fixed 320 x 64 branchless double-length syndrome over Gamma(L, g^2) */
+    uint16_t syn[2U * OPENQPEP_GOPPA_T];
+    memset(syn, 0, sizeof(syn));
     for (uint32_t j = 0U; j < OPENQPEP_GOPPA_MT; j++) {
-        uint16_t mask = (uint16_t)(-(int16_t)((syn40[j >> 3] >> (j & 7U)) & 1U));
+        uint32_t bit = ((uint32_t)syn40[j >> 3] >> (j & 7U)) & 1U;
+        uint16_t mask = (uint16_t)(0U - bit);
         uint16_t a = (uint16_t)(support[j] & GF10_MASK);
-        uint16_t ga_eval = openqpep_goppa_poly_eval(g.c, g.len, a);
-        uint16_t ga_inv = openqpep_gf2m10_inv(ga_eval);
-        uint16_t q_cur = g.c[OPENQPEP_GOPPA_T];
-        s_poly.c[OPENQPEP_GOPPA_T - 1U] ^= (uint16_t)(openqpep_gf2m10_mul(q_cur, ga_inv) & mask);
-        for (int idx = (int)OPENQPEP_GOPPA_T - 2; idx >= 0; idx--) {
-            q_cur = (uint16_t)(g.c[idx + 1] ^ openqpep_gf2m10_mul(q_cur, a));
-            s_poly.c[idx] ^= (uint16_t)(openqpep_gf2m10_mul(q_cur, ga_inv) & mask);
-        }
-    }
-    poly_trim(&s_poly);
-
-    poly_zero(&sigma);
-    sigma.c[0] = 1U;
-    poly_zero(&x_poly);
-    x_poly.c[1] = 1U;
-    x_poly.len = 2U;
-
-    int decoded_ok = 0;
-    if (!poly_is_zero(&s_poly)) {
-        if (poly_inv_mod(&s_inv, &s_poly, &g)) {
-            poly_add(&t_poly, &s_inv, &x_poly);
-            if (poly_is_zero(&t_poly)) {
-                sigma = x_poly;
-                decoded_ok = 1;
-            } else {
-                poly_zero(&g0);
-                poly_zero(&g1);
-                g0.len = (g.len + 1U) / 2U;
-                g1.len = g.len / 2U;
-                if (g1.len == 0U) g1.len = 1U;
-                for (size_t i = 0U; i < g.len; i += 2U) {
-                    g0.c[i / 2U] = openqpep_gf2m10_sqrt(g.c[i]);
-                }
-                for (size_t i = 1U; i < g.len; i += 2U) {
-                    g1.c[i / 2U] = openqpep_gf2m10_sqrt(g.c[i]);
-                }
-                poly_trim(&g0);
-                poly_trim(&g1);
-
-                if (poly_inv_mod(&g1_inv, &g1, &g)) {
-                    poly_mul(&tmp, &g0, &g1_inv);
-                    poly_mod(&sqrt_x, &tmp, &g);
-
-                    poly_zero(&t_even);
-                    poly_zero(&t_odd);
-                    t_even.len = (t_poly.len + 1U) / 2U;
-                    t_odd.len = t_poly.len / 2U;
-                    if (t_odd.len == 0U) t_odd.len = 1U;
-                    for (size_t i = 0U; i < t_poly.len; i += 2U) {
-                        t_even.c[i / 2U] = openqpep_gf2m10_sqrt(t_poly.c[i]);
-                    }
-                    for (size_t i = 1U; i < t_poly.len; i += 2U) {
-                        t_odd.c[i / 2U] = openqpep_gf2m10_sqrt(t_poly.c[i]);
-                    }
-                    poly_trim(&t_even);
-                    poly_trim(&t_odd);
-
-                    poly_mul(&tmp, &t_odd, &sqrt_x);
-                    poly_add(&r_poly, &t_even, &tmp);
-                    poly_mod(&r_poly, &r_poly, &g);
-
-                    r0 = g;
-                    r1 = r_poly;
-                    poly_zero(&b0);
-                    poly_zero(&b1);
-                    b1.c[0] = 1U;
-
-                    while (r1.len - 1U > (OPENQPEP_GOPPA_T / 2U)) {
-                        poly_divmod(&q, &r2, &r0, &r1);
-                        r0 = r1;
-                        r1 = r2;
-                        poly_mul(&qb1, &q, &b1);
-                        poly_add(&b2, &b0, &qb1);
-                        b0 = b1;
-                        b1 = b2;
-                    }
-
-                    poly_mul(&r1_sq, &r1, &r1);
-                    poly_mul(&b1_sq, &b1, &b1);
-                    poly_zero(&xb1_sq);
-                    size_t xlen = b1_sq.len + 1U;
-                    if (xlen > GOPPA_POLY_CAP) xlen = GOPPA_POLY_CAP;
-                    for (size_t i = 0U; i < b1_sq.len && (i + 1U) < GOPPA_POLY_CAP; i++) {
-                        xb1_sq.c[i + 1U] = b1_sq.c[i];
-                    }
-                    xb1_sq.len = xlen;
-                    poly_trim(&xb1_sq);
-                    poly_add(&sigma, &r1_sq, &xb1_sq);
-                    decoded_ok = 1;
-                }
-            }
+        uint16_t ga_eval = openqpep_goppa_poly_eval(g, (size_t)OPENQPEP_GOPPA_T + 1U, a);
+        uint16_t ga_inv_sq = openqpep_gf2m10_sq(openqpep_gf2m10_inv(ga_eval));
+        uint16_t cur = (uint16_t)(ga_inv_sq & mask);
+        for (uint32_t i = 0U; i < 2U * OPENQPEP_GOPPA_T; i++) {
+            syn[i] ^= cur;
+            cur = openqpep_gf2m10_mul(cur, a);
         }
     }
 
-    /* 2. Always execute full 1024-position branchless Chien search */
-    int chien_rc = openqpep_goppa_chien_search(sigma.c, sigma.len, support, err128, weight_out);
+    /* 2. Fixed 64-iteration branchless Berlekamp-Massey synthesis */
+    uint16_t C[OPENQPEP_GOPPA_T + 1U];
+    uint16_t B[OPENQPEP_GOPPA_T + 1U];
+    uint16_t T[OPENQPEP_GOPPA_T + 1U];
+    memset(C, 0, sizeof(C));
+    memset(B, 0, sizeof(B));
+    C[0] = 1U;
+    B[1] = 1U;
+    uint16_t b_val = 1U;
+    uint32_t L = 0U;
 
-    /* Compiler-barrier scrub of all secret polynomial intermediates */
-    openqpep_explicit_bzero(&g, sizeof(g));
-    openqpep_explicit_bzero(&s_poly, sizeof(s_poly));
-    openqpep_explicit_bzero(&s_inv, sizeof(s_inv));
-    openqpep_explicit_bzero(&t_poly, sizeof(t_poly));
-    openqpep_explicit_bzero(&sigma, sizeof(sigma));
-    openqpep_explicit_bzero(&g0, sizeof(g0));
-    openqpep_explicit_bzero(&g1, sizeof(g1));
-    openqpep_explicit_bzero(&g1_inv, sizeof(g1_inv));
-    openqpep_explicit_bzero(&sqrt_x, sizeof(sqrt_x));
-    openqpep_explicit_bzero(&t_even, sizeof(t_even));
-    openqpep_explicit_bzero(&t_odd, sizeof(t_odd));
-    openqpep_explicit_bzero(&r_poly, sizeof(r_poly));
-    openqpep_explicit_bzero(&r0, sizeof(r0));
-    openqpep_explicit_bzero(&r1, sizeof(r1));
-    openqpep_explicit_bzero(&b0, sizeof(b0));
-    openqpep_explicit_bzero(&b1, sizeof(b1));
-    openqpep_explicit_bzero(&q, sizeof(q));
-    openqpep_explicit_bzero(&r2, sizeof(r2));
-    openqpep_explicit_bzero(&qb1, sizeof(qb1));
-    openqpep_explicit_bzero(&b2, sizeof(b2));
-    openqpep_explicit_bzero(&r1_sq, sizeof(r1_sq));
-    openqpep_explicit_bzero(&b1_sq, sizeof(b1_sq));
-    openqpep_explicit_bzero(&xb1_sq, sizeof(xb1_sq));
-    openqpep_explicit_bzero(&tmp, sizeof(tmp));
+    for (uint32_t N = 0U; N < 2U * OPENQPEP_GOPPA_T; N++) {
+        uint16_t d = 0U;
+        for (uint32_t i = 0U; i <= OPENQPEP_GOPPA_T; i++) {
+            uint32_t in_rng = ct_le_u32(i, N);
+            uint32_t idx_mask = 0U - in_rng;
+            uint32_t s_idx = (N - i) & idx_mask;
+            uint16_t term = openqpep_gf2m10_mul(C[i], syn[s_idx]);
+            d ^= (uint16_t)(term & (uint16_t)idx_mask);
+        }
+
+        uint32_t mne = ct_nz_u32((uint32_t)d);
+        uint32_t mle = ct_le_u32(L << 1, N);
+        uint32_t upd = mne & mle;
+        uint32_t upd_mask32 = 0U - upd;
+        uint16_t upd_mask16 = (uint16_t)upd_mask32;
+
+        memcpy(T, C, sizeof(C));
+        uint16_t factor = openqpep_gf2m10_mul(d, openqpep_gf2m10_inv(b_val));
+        for (uint32_t i = 0U; i <= OPENQPEP_GOPPA_T; i++) {
+            C[i] ^= openqpep_gf2m10_mul(factor, B[i]);
+        }
+
+        for (uint32_t i = 0U; i <= OPENQPEP_GOPPA_T; i++) {
+            B[i] = (uint16_t)((T[i] & upd_mask16) | (B[i] & (uint16_t)(~upd_mask16)));
+        }
+        b_val = (uint16_t)((d & upd_mask16) | (b_val & (uint16_t)(~upd_mask16)));
+        L = ((N + 1U - L) & upd_mask32) | (L & (~upd_mask32));
+
+        for (uint32_t i = OPENQPEP_GOPPA_T; i > 0U; i--) {
+            B[i] = B[i - 1U];
+        }
+        B[0] = 0U;
+    }
+
+    /* 3. Fixed 33 x 33 branchless reversal sigma[r] = C[L - r] (for 1 <= L <= 32, else sigma = 1) */
+    uint32_t l_valid = ct_nz_u32(L) & ct_le_u32(L, OPENQPEP_GOPPA_T);
+    uint16_t l_valid_mask = (uint16_t)(0U - l_valid);
+    uint16_t sigma[OPENQPEP_GOPPA_T + 1U];
+    for (uint32_t r = 0U; r <= OPENQPEP_GOPPA_T; r++) {
+        uint16_t acc = 0U;
+        for (uint32_t k = 0U; k <= OPENQPEP_GOPPA_T; k++) {
+            uint16_t sel = (uint16_t)(0U - ct_eq_u32(k + r, L));
+            acc ^= (uint16_t)(C[k] & sel);
+        }
+        sigma[r] = (uint16_t)(acc & l_valid_mask);
+    }
+    sigma[0] |= (uint16_t)(1U & (uint16_t)(~l_valid_mask));
+
+    /* 4. Constant-iteration 1024-position branchless Chien search + SWAR Hamming weight check */
+    uint32_t found_wt = 0U;
+    int chien_rc = openqpep_goppa_chien_search(sigma, (size_t)OPENQPEP_GOPPA_T + 1U, support, err128, &found_wt);
+    uint32_t swar_wt = ct_hamming_weight_128(err128);
+    *weight_out = swar_wt;
+
+    uint32_t decoded_ok = l_valid & ct_eq_u32(found_wt, L) & ct_eq_u32(swar_wt, found_wt);
+
+    /* Compiler-barrier scrub of all secret polynomial & syndrome intermediates */
+    openqpep_explicit_bzero(g, sizeof(g));
+    openqpep_explicit_bzero(syn, sizeof(syn));
+    openqpep_explicit_bzero(C, sizeof(C));
+    openqpep_explicit_bzero(B, sizeof(B));
+    openqpep_explicit_bzero(T, sizeof(T));
+    openqpep_explicit_bzero(sigma, sizeof(sigma));
 
     if (chien_rc != OPENQPEP_OK) {
         return chien_rc;

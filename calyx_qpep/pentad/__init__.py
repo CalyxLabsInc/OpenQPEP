@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0)
+# OpenQPEP Official Release 1.3.1 (v1.3.1)
 """Calyx Sovereign-Pentad (CSP-Omega — Five-Family Beyond-LWE Cryptographic Citadel)."""
 from .sovereign_pentad import (
     PENTAD_SUITE_NAME,

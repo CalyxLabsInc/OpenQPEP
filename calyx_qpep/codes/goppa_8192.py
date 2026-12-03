@@ -1,6 +1,6 @@
 """
 Family 2 of Calyx Sovereign-Pentad (CSP-Omega): Genuine Classic McEliece / Niederreiter
-Binary Goppa Code Syndrome-Decoding KEM (CGM-8192 — Official Release 1.3.0).
+Binary Goppa Code Syndrome-Decoding KEM (CGM-8192 — Official Release 1.3.1).
 
 Cryptographic Construction:
   - Field: GF(2^10) modulo primitive polynomial x^10 + x^3 + 1 (0x409), n = 1024 bits.
@@ -10,10 +10,13 @@ Cryptographic Construction:
     derived via Gaussian elimination (RREF) of the Goppa parity-check matrix H_{i,j} = alpha_j^i / g(alpha_j).
   - Encapsulation: Samples fixed-weight binary error vector e (wt(e) = 32), computes
     syndrome c0 = H_sys * e^T (40 bytes) and FO confirmation tag c1 (32 bytes).
-  - Decapsulation: Recovers exact error vector e via Patterson's Algebraic Decoding Algorithm
-    (syndrome polynomial S(x), Frobenius square-root sqrt(S(x)^-1 + x) mod g(x),
-    Extended Euclidean key equation, and Chien search), verifies wt(e) == 32, re-encodes
-    syndrome H_sys * e^T == c0, verifies c1, and multiplexes via branchless ct_cmov.
+  - Decapsulation (v1.3.1 Constant-Time Hardening):
+    Replaces variable-iteration Euclidean/Chien branches with fixed-iteration branchless
+    Classic McEliece (Bernstein-Chou-Schwabe) double-length Berlekamp-Massey decoding over
+    Gamma(L, g) == Gamma(L, g^2) (64 fixed BM iterations, 33x33 branchless degree-L reversal,
+    table-free branchless GF(2^10) arithmetic, fixed 1024-point Chien search, SWAR constant-time
+    Hamming weight & support validation, branchless syndrome re-encoding, and non-short-circuit
+    bitwise FO confirmation multiplexed via ct_cmov).
 """
 import os
 import struct
@@ -26,7 +29,7 @@ from ..native.loader import (
     native_goppa_patterson_decode,
     native_goppa_syndrome,
 )
-from ..primitives.consttime import ct_cmov, ct_eq
+from ..primitives.consttime import ct_cmov, ct_eq, ct_eq_int
 from ..primitives.qsponge import qsponge_512, qsponge_var
 from ..primitives.zeroize import SecretBuffer
 
@@ -164,14 +167,228 @@ def _sample_irreducible_goppa(t: int) -> List[int]:
 
 
 def _compute_syndrome(t_rows: List[int], err_mask: int, mt: int) -> int:
-    """Computes binary syndrome s = [I_mt | T] * e^T over F_2."""
+    """Branchless constant-time binary syndrome s = [I_mt | T] * e^T over F_2."""
+    return _ct_compute_syndrome(t_rows, err_mask, mt)
+
+
+# ---------------------------------------------------------------------------
+# v1.3.1 Constant-Time, Branchless, Table-Free GF(2^10) & Berlekamp-Massey
+# Decoding Primitives (AST-guarded: zero if / while / break / continue / div)
+# ---------------------------------------------------------------------------
+
+def _ct_nz_u32(x: int) -> int:
+    """Branchless constant-time predicate: returns 1 iff (x & 0xFFFFFFFF) != 0, else 0."""
+    u = x & 0xFFFFFFFF
+    return ((u | ((-u) & 0xFFFFFFFF)) >> 31) & 1
+
+
+def _ct_eq_u32(a: int, b: int) -> int:
+    """Branchless constant-time equality: returns 1 iff a == b (mod 2^32), else 0."""
+    return 1 ^ _ct_nz_u32(a ^ b)
+
+
+def _ct_le_u32(a: int, b: int) -> int:
+    """Branchless constant-time unsigned <= for 0 <= a, b < 2^31: returns 1 iff a <= b."""
+    return 1 ^ ((((b - a) & 0xFFFFFFFF) >> 31) & 1)
+
+
+def _ct_gmul(a: int, b: int) -> int:
+    """Branchless, table-free GF(2^10) multiplication mod x^10 + x^3 + 1 (0x409)."""
+    x = a & 0x3FF
+    y = b & 0x3FF
+    p = 0
+    for i in range(10):
+        p ^= (x << i) & (-((y >> i) & 1))
+    hi = p >> 10
+    p = (p & 0x3FF) ^ (hi << 3) ^ hi
+    hi = p >> 10
+    p = (p & 0x3FF) ^ (hi << 3) ^ hi
+    return p
+
+
+def _ct_gsq(a: int) -> int:
+    """Branchless, table-free GF(2^10) bit-interleaved squaring mod x^10 + x^3 + 1."""
+    x = a & 0x3FF
+    x = (x | (x << 8)) & 0x00FF00FF
+    x = (x | (x << 4)) & 0x0F0F0F0F
+    x = (x | (x << 2)) & 0x33333333
+    x = (x | (x << 1)) & 0x55555555
+    hi = x >> 10
+    x = (x & 0x3FF) ^ (hi << 3) ^ hi
+    hi = x >> 10
+    x = (x & 0x3FF) ^ (hi << 3) ^ hi
+    return x
+
+
+def _ct_ginv(a: int) -> int:
+    """Branchless, table-free Itoh-Tsujii Fermat inversion a^1022 in GF(2^10) (maps 0 -> 0)."""
+    a1 = a & 0x3FF
+    a2 = _ct_gsq(a1)
+    a3 = _ct_gmul(a2, a1)
+    t = _ct_gsq(_ct_gsq(a3))
+    a15 = _ct_gmul(t, a3)
+    t = _ct_gsq(_ct_gsq(a15))
+    t = _ct_gsq(_ct_gsq(t))
+    a255 = _ct_gmul(t, a15)
+    a511 = _ct_gmul(_ct_gsq(a255), a1)
+    return _ct_gsq(a511)
+
+
+def _ct_peval(poly: List[int], a: int) -> int:
+    """Fixed-iteration branchless Horner evaluation of `poly` at `a` over GF(2^10)."""
+    acc = 0
+    pt = a & 0x3FF
+    for i in range(len(poly) - 1, -1, -1):
+        acc = _ct_gmul(acc, pt) ^ (poly[i] & 0x3FF)
+    return acc
+
+
+def _ct_hamming_weight_bytes(buf: bytes) -> int:
+    """Branchless SWAR constant-time Hamming weight across all bytes of `buf`."""
+    wt = 0
+    for b in buf:
+        x = b
+        x = (x & 0x55) + ((x >> 1) & 0x55)
+        x = (x & 0x33) + ((x >> 2) & 0x33)
+        x = (x + (x >> 4)) & 0x0F
+        wt += x
+    return wt
+
+
+def _ct_validate_support(support: List[int], n_bits: int) -> int:
+    """
+    Branchless constant-time support permutation verifier: returns 1 iff `support` has
+    exact length `n_bits`, every element lies in [0, n_bits - 1], and all `n_bits` elements
+    are distinct (verified via fixed-iteration 1,024-bit presence mask + SWAR weight).
+    """
+    len_ok = _ct_eq_u32(len(support), n_bits)
+    in_bounds = 1
+    seen = bytearray(128)
+    for elem in support:
+        in_bounds &= _ct_le_u32(0, elem) & _ct_le_u32(elem, 1023)
+        idx = elem & 0x3FF
+        seen[idx >> 3] |= 1 << (idx & 7)
+    distinct_ok = _ct_eq_u32(_ct_hamming_weight_bytes(seen), n_bits)
+    return len_ok & in_bounds & distinct_ok
+
+
+def _ct_compute_syndrome(t_rows: List[int], err_mask: int, mt: int) -> int:
+    """Fixed-iteration branchless binary syndrome s = [I_mt | T] * e^T over F_2."""
     e_left = err_mask & ((1 << mt) - 1)
     e_right = err_mask >> mt
     syn = 0
     for r in range(mt):
-        if ((e_left >> r) & 1) ^ ((t_rows[r] & e_right).bit_count() & 1):
-            syn |= (1 << r)
+        prod = t_rows[r] & e_right
+        par = 0
+        for w in range(11):
+            par ^= (prod >> (w << 6)) & 0xFFFFFFFFFFFFFFFF
+        par ^= par >> 32
+        par ^= par >> 16
+        par ^= par >> 8
+        par ^= par >> 4
+        par ^= par >> 2
+        par ^= par >> 1
+        bit = ((e_left >> r) ^ par) & 1
+        syn |= bit << r
     return syn
+
+
+def _ct_chien_search(sigma: List[int], support: List[int]) -> Tuple[bytes, int]:
+    """Fixed-iteration branchless 1,024-point Chien root search over GF(2^10)."""
+    err_buf = bytearray(128)
+    found_wt = 0
+    for j in range(GOPPA_N):
+        val = _ct_peval(sigma, support[j])
+        is_root = 1 ^ _ct_nz_u32(val)
+        err_buf[j >> 3] |= is_root << (j & 7)
+        found_wt += is_root
+    return bytes(err_buf), found_wt
+
+
+def _ct_berlekamp_massey_decode(
+    g: List[int],
+    support: List[int],
+    syn_bytes: bytes,
+) -> Tuple[int, bytes, int]:
+    """
+    Fixed-iteration, 100% branchless Classic McEliece double-length Berlekamp-Massey
+    algebraic decoder over Gamma(L, g) == Gamma(L, g^2) in GF(2^10)[x]:
+      - 320 x 64 branchless double-length syndrome computation s_i = sum_j syn_j * alpha_j^i / g(alpha_j)^2
+      - 64 fixed Berlekamp-Massey iterations (zero secret branches, zero variable loops)
+      - 33 x 33 branchless degree-L polynomial reversal handling alpha == 0 and all weights 0..32
+      - 1,024-point constant-iteration Chien search + SWAR Hamming weight verification
+    Returns (decoded_ok_bit, err_bytes_128, swar_weight).
+    """
+    # 1. Fixed 320 x 64 branchless double-length syndrome
+    syn = [0] * 64
+    for j in range(GOPPA_MT):
+        bit = (syn_bytes[j >> 3] >> (j & 7)) & 1
+        mask = (-bit) & 0x3FF
+        a = support[j] & 0x3FF
+        ga_inv_sq = _ct_gsq(_ct_ginv(_ct_peval(g, a))) & mask
+        cur = ga_inv_sq
+        for i in range(64):
+            syn[i] ^= cur
+            cur = _ct_gmul(cur, a)
+
+    # 2. Fixed 64-iteration branchless Berlekamp-Massey synthesis
+    c_poly = [0] * 33
+    b_poly = [0] * 33
+    c_poly[0] = 1
+    b_poly[1] = 1
+    b_val = 1
+    l_len = 0
+
+    for n_step in range(64):
+        d = 0
+        for i in range(33):
+            in_rng = _ct_le_u32(i, n_step)
+            idx_mask = -in_rng
+            s_idx = (n_step - i) & idx_mask
+            d ^= _ct_gmul(c_poly[i], syn[s_idx]) & idx_mask
+
+        mne = _ct_nz_u32(d)
+        mle = _ct_le_u32(l_len << 1, n_step)
+        upd = mne & mle
+        upd_mask = -upd
+
+        t_poly = list(c_poly)
+        factor = _ct_gmul(d, _ct_ginv(b_val))
+        for i in range(33):
+            c_poly[i] ^= _ct_gmul(factor, b_poly[i])
+
+        for i in range(33):
+            b_poly[i] = (t_poly[i] & upd_mask) | (b_poly[i] & ~upd_mask)
+        b_val = (d & upd_mask) | (b_val & ~upd_mask)
+        l_len = ((n_step + 1 - l_len) & upd_mask) | (l_len & ~upd_mask)
+
+        for i in range(32, 0, -1):
+            b_poly[i] = b_poly[i - 1]
+        b_poly[0] = 0
+
+    # 3. Fixed 33 x 33 branchless degree-L reversal into fixed-length sigma[0..32]
+    l_valid = _ct_nz_u32(l_len) & _ct_le_u32(l_len, 32)
+    l_valid_mask = -l_valid
+    sigma = [0] * 33
+    for r in range(33):
+        acc = 0
+        for k in range(33):
+            sel = -_ct_eq_u32(k + r, l_len)
+            acc ^= c_poly[k] & sel
+        sigma[r] = acc & l_valid_mask
+    sigma[0] |= 1 & ~l_valid_mask
+
+    # 4. Constant-iteration Chien search + SWAR Hamming weight verification
+    err_bytes, found_wt = _ct_chien_search(sigma, support)
+    swar_wt = _ct_hamming_weight_bytes(err_bytes)
+    decoded_ok = l_valid & _ct_eq_u32(found_wt, l_len) & _ct_eq_u32(swar_wt, found_wt)
+
+    # Scrub mutable secret polynomial & syndrome scratch lists
+    for buf_list in (syn, c_poly, b_poly, sigma):
+        for idx in range(len(buf_list)):
+            buf_list[idx] = 0
+
+    return decoded_ok, err_bytes, swar_wt
 
 
 def _unpack_t_rows(t_bytes: bytes, mt: int, k_bytes: int) -> List[int]:
@@ -192,7 +409,7 @@ class BinaryGoppaKEM:
     def keygen(n_bits: int = GOPPA_N, r_bits: int = GOPPA_MT, weight: int = GOPPA_T) -> Tuple[bytes, bytes]:
         if n_bits != GOPPA_N or r_bits != GOPPA_MT or weight != GOPPA_T:
             raise QPEPSuiteError(
-                f"CGM-8192 Official Release 1.3.0 requires canonical Goppa parameters (n={GOPPA_N}, mt={GOPPA_MT}, t={GOPPA_T})."
+                f"CGM-8192 Official Release 1.3.1 requires canonical Goppa parameters (n={GOPPA_N}, mt={GOPPA_MT}, t={GOPPA_T})."
             )
         seed_z = os.urandom(32)
         g = _sample_irreducible_goppa(weight)
@@ -325,79 +542,40 @@ class BinaryGoppaKEM:
         t_raw = pk[6:-32]
         h_pk = pk[-32:]
 
+        support_ok = _ct_validate_support(support, n_bits)
+
         native_dec = native_goppa_patterson_decode(g, support, c0_syn)
         if native_dec is not None:
-            decoded_ok, err_bytes, found_wt = native_dec
+            nat_ok, err_bytes, _nat_wt = native_dec
+            decoded_ok_bit = 1 if nat_ok else 0
+            found_wt = _ct_hamming_weight_bytes(err_bytes)
             exp_syn = native_goppa_syndrome(t_raw, err_bytes)
             if exp_syn is None:
                 k_bytes = (n_bits - mt) // 8
                 t_rows = _unpack_t_rows(t_raw, mt, k_bytes)
-                exp_syn = _compute_syndrome(t_rows, int.from_bytes(err_bytes, "little"), mt).to_bytes(syn_bytes_len, "little")
+                exp_syn = _ct_compute_syndrome(t_rows, int.from_bytes(err_bytes, "little"), mt).to_bytes(
+                    syn_bytes_len, "little"
+                )
         else:
-            syn_int = int.from_bytes(c0_syn, "little")
             k_bytes = (n_bits - mt) // 8
             t_rows = _unpack_t_rows(t_raw, mt, k_bytes)
-
-            # Patterson Algebraic Decoding over GF(2^10)[x]
-            # 1. Syndrome polynomial S(x) = sum_{j<mt, syn_j=1} (x + alpha_j)^-1 mod g(x)
-            s_poly = [0] * weight
-            for j in range(mt):
-                if not ((syn_int >> j) & 1):
-                    continue
-                a = support[j]
-                ga_inv = _ginv(_peval(g, a))
-                q_cur = g[weight]
-                s_poly[weight - 1] ^= _gmul(q_cur, ga_inv)
-                for idx in range(weight - 2, -1, -1):
-                    q_cur = g[idx + 1] ^ _gmul(q_cur, a)
-                    s_poly[idx] ^= _gmul(q_cur, ga_inv)
-            s_poly = _ptrim(s_poly)
-
-            sigma: List[int] = [1]
-            decoded_ok = False
-            if not (len(s_poly) == 1 and s_poly[0] == 0):
-                s_inv = _pinv(s_poly, g)
-                if s_inv is not None:
-                    t_poly = _padd(s_inv, [0, 1])
-                    if len(t_poly) == 1 and t_poly[0] == 0:
-                        sigma = [0, 1]
-                        decoded_ok = True
-                    else:
-                        g0 = [_GF_SQRT[g[i]] for i in range(0, len(g), 2)]
-                        g1 = [_GF_SQRT[g[i]] for i in range(1, len(g), 2)]
-                        g1_inv = _pinv(g1, g)
-                        if g1_inv is not None:
-                            sqrt_x = _pmod(_pmul(g0, g1_inv), g)
-                            t_even = [_GF_SQRT[t_poly[i]] for i in range(0, len(t_poly), 2)]
-                            t_odd = [_GF_SQRT[t_poly[i]] for i in range(1, len(t_poly), 2)]
-                            r_poly = _pmod(_padd(t_even, _pmul(t_odd, sqrt_x)), g)
-                            r0, r1 = list(g), r_poly
-                            b0, b1 = [0], [1]
-                            while len(r1) - 1 > weight // 2:
-                                q, r2 = _pdivmod(r0, r1)
-                                r0, r1 = r1, r2
-                                b0, b1 = b1, _padd(b0, _pmul(q, b1))
-                            sigma = _padd(_pmul(r1, r1), [0] + _pmul(b1, b1))
-                            decoded_ok = True
-
-            # 2. Constant-iteration Chien search across all n_bits support positions
-            err_mask = 0
-            found_wt = 0
-            for j in range(n_bits):
-                is_root = 1 if (_peval(sigma, support[j]) == 0) else 0
-                err_mask |= (is_root << j)
-                found_wt += is_root
-
-            err_bytes = err_mask.to_bytes(n_bits // 8, "little")
-            exp_syn = _compute_syndrome(t_rows, err_mask, mt).to_bytes(syn_bytes_len, "little")
+            decoded_ok_bit, err_bytes, found_wt = _ct_berlekamp_massey_decode(g, support, c0_syn)
+            exp_syn = _ct_compute_syndrome(t_rows, int.from_bytes(err_bytes, "little"), mt).to_bytes(
+                syn_bytes_len, "little"
+            )
 
         exp_conf = qsponge_512(b"CALYX-CGM-CONF-v1.0.0|" + err_bytes + exp_syn + h_pk)[:32]
 
-        valid = (
-            decoded_ok
-            and (found_wt == weight)
-            and ct_eq(c0_syn, exp_syn)
-            and ct_eq(c1_conf, exp_conf)
-        )
+        # Non-short-circuit bitwise constant-time validity aggregation (zero early-exit leaks)
+        wt_ok = 1 if ct_eq_int(found_wt, weight) else 0
+        syn_ok = 1 if ct_eq(c0_syn, exp_syn) else 0
+        conf_ok = 1 if ct_eq(c1_conf, exp_conf) else 0
+        valid_bit = support_ok & decoded_ok_bit & wt_ok & syn_ok & conf_ok
+
         k_cand = qsponge_512(b"CALYX-CGM-SS-v1.0.0|" + err_bytes + ct + h_pk)[:32]
-        return ct_cmov(valid, k_cand, k_reject)
+        # Scrub unpacked secret key polynomial & support lists before returning
+        for idx in range(len(g)):
+            g[idx] = 0
+        for idx in range(len(support)):
+            support[idx] = 0
+        return ct_cmov(bool(valid_bit), k_cand, k_reject)

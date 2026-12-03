@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0)
+# OpenQPEP Official Release 1.3.1 (v1.3.1)
 """
 QPEP-Vault: Zero-knowledge keyed qSponge-512 blind-indexed search over encrypted records.
 """

@@ -1,4 +1,4 @@
-/* OpenQPEP Official Release 1.3.0 (v1.3.0) — Android NDK JNI Bridge (arm64-v8a NEON + x86_64 AVX2) */
+/* OpenQPEP Official Release 1.3.1 (v1.3.1) — Android NDK JNI Bridge (arm64-v8a NEON + x86_64 AVX2) */
 #include "openqpep.h"
 
 #ifdef __ANDROID__

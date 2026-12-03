@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-OpenQPEP Automated 10-Suite Benchmark Harness (Official Release 1.3.0 / v1.3.0).
+OpenQPEP Automated 10-Suite Benchmark Harness (Official Release 1.3.1 / v1.3.1).
 
 Measures keygen, encaps/encrypt, decaps/decrypt, sign, verify, total latency, and peak RSS RAM
 across all 10 canonical post-quantum suites — supporting both single-backend benchmarking and

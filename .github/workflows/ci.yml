@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0) CI Verification Pipeline
+# OpenQPEP Official Release 1.3.1 (v1.3.1) CI Verification Pipeline
 name: OpenQPEP CI
 on: [push, pull_request]
 jobs:
@@ -29,7 +29,7 @@ jobs:
           python-version: "3.11"
       - name: Compile Native C99 libopenqpep SDK Shared + Static + pkg-config (-Wall -Wextra -Werror -Wpedantic)
         run: make -C calyx_qpep/native/csrc clean all test
-      - name: Install OpenQPEP Official Release 1.3.0
+      - name: Install OpenQPEP Official Release 1.3.1
         run: pip install -e .
       - name: Verify 10/10 Deterministic Golden KAT Vectors (Native C99)
         run: python3 -m calyx_qpep.cli verify-vectors
@@ -41,5 +41,5 @@ jobs:
         run: OPENQPEP_DISABLE_NATIVE=1 python3 -m unittest tests/test_v119_phase1_audit.py -v
       - name: Run Phase 2 Native C99 / Pure-Python Parity & Benchmark Gate
         run: python3 -m unittest tests/test_v129_c99_parity.py -v
-      - name: Run Full OpenQPEP Official Release 1.3.0 Test & Audit Suite
+      - name: Run Full OpenQPEP Official Release 1.3.1 Test & Audit Suite
         run: python3 -m unittest discover -s tests -v

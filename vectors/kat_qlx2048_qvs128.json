@@ -1,8 +1,8 @@
 {
   "schema": "openqpep-kat-v3",
   "family": "structured_lattice",
-  "protocol_version": "OpenQPEP/1.3.0",
-  "universal_version": "1.3.0",
+  "protocol_version": "OpenQPEP/1.3.1",
+  "universal_version": "1.3.1",
   "suite_id": "QLX-2048",
   "suite_name": "Calyx Ultra-Grid: QLX-2048 + QVS-128 (2,048-Dim Lattice \u2014 All Devices)",
   "qlx_tier": "QLX-2048",
@@ -39,7 +39,7 @@
     "key_hash": "9BCFACA0231B2B276A483EF27532B3B45571F2D2E5C4A7A2F2D38388F674FBBD",
     "wire_magic_hex": "895150450500",
     "wire_frame_bytes": 17174,
-    "wire_frame_sha3_512": "b806db1260671bc81fab6c79f091929259dcaf50a0182c4e5d0d4d3154cd54b5b08bb37d61b04190c61059da0c59f0ea3ad7f915c837978aa429686b8fd06d35",
+    "wire_frame_sha3_512": "dbbaa9dd4ad63e55bc62a8d9020988144f2608001565b6a5d1d98a6f67f62bb20aadebf3522f2a22419c4d9401974c478d212090bd3ba210a3f35305c334d041",
     "wire_frame_prefix_hex": "89515045050001006603699cd1cd3902c82e15d76353487b7c729c7af0dbd72c417577b37e4561ac1ca88e3514f7a2d8cb38336d52c36c7bce5b6a501e61fe44",
     "cleartext_identity_headers_present": false
   }

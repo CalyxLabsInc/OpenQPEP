@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0)
+# OpenQPEP Official Release 1.3.1 (v1.3.1)
 """
 Constant-Time Polynomial Ring Sampling (NTT Rejection, CBD_1, CBD_2, Ball Challenge) &
 Division-Free Bit-Packing / Compression Codecs (KyberSlash-Free Barrett Arithmetic).

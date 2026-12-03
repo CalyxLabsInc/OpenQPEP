@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0)
+# OpenQPEP Official Release 1.3.1 (v1.3.1)
 """OpenQPEP Stateless Hash-Based Signature Hypertree Plugin (QHS-512 v1 XMSS & QHS-512 v2 FORS+Hypertree)."""
 from .fors_hypertree import (
     DEFAULT_QHS2_PROFILE,

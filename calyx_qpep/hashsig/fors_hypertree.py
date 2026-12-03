@@ -1,4 +1,4 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0)
+# OpenQPEP Official Release 1.3.1 (v1.3.1)
 """
 QHS-512 v2: Stateless Multi-Layer FORS (Forest of Random Subsets) + d-Layer XMSS Hypertree
 Signature Engine over 24-round qSponge-512 (NIST FIPS 205 / SLH-DSA Class).
@@ -51,7 +51,7 @@ QHS2_WOTS_SIG_BYTES = QHS2_WOTS_LEN * QHS2_N  # 2,144 bytes
 QHS2_PK_BYTES = 4 + 32 + 32                   # 68 bytes
 QHS2_SK_BYTES = 4 + 32 + 32 + 32              # 100 bytes
 
-# Immutable v1.3.0 cryptographic domain separation tags (NEVER modify across v1.x/v2.x)
+# Immutable v1.3.1 cryptographic domain separation tags (NEVER modify across v1.x/v2.x)
 _DOM_SUBTREE_SK  = b"CALYX-QHS2-SUBTREE-SK-v1.3.0|"
 _DOM_SUBTREE_PUB = b"CALYX-QHS2-SUBTREE-PUB-v1.3.0|"
 _DOM_FORS_SK     = b"CALYX-QHS2-FORS-SK-v1.3.0|"

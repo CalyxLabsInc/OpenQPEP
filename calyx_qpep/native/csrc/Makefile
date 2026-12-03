@@ -1,8 +1,8 @@
-# OpenQPEP Official Release 1.3.0 (v1.3.0) — Native C99 / SIMD SDK Makefile
+# OpenQPEP Official Release 1.3.1 (v1.3.1) — Native C99 / SIMD SDK Makefile
 # Builds shared libopenqpep (.so/.dylib/.dll), static libopenqpep.a, and pkg-config openqpep.pc
 # with strict ISO C99 conformance (-Wall -Wextra -Werror -Wpedantic -fvisibility=hidden).
 
-VERSION := 1.3.0
+VERSION := 1.3.1
 ABI_MAJOR := 1
 
 CC ?= cc

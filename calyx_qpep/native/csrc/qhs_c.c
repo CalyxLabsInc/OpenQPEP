@@ -1,5 +1,5 @@
 /*
- * OpenQPEP Official Release 1.3.0 (v1.3.0) — Native C99 WOTS+ & XMSS Merkle Hypertree
+ * OpenQPEP Official Release 1.3.1 (v1.3.1) — Native C99 WOTS+ & XMSS Merkle Hypertree
  * Accelerator (QHS-512 over 24-round qSponge-512 / Keccak-f[1600]).
  *
  * Performance & Security Architecture:

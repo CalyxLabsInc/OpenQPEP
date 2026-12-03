@@ -1,5 +1,5 @@
 /*
- * OpenQPEP Official Release 1.3.0 (v1.3.0) — Standalone Pure-C99 Self-Test & Differential
+ * OpenQPEP Official Release 1.3.1 (v1.3.1) — Standalone Pure-C99 Self-Test & Differential
  * Verification Harness (`test_openqpep_c.c`).
  *
  * Coverage: Exercises ALL 108/108 exported OPENQPEP_API functions across all 12 cryptographic

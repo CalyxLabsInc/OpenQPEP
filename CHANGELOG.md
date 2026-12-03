@@ -1,4 +1,17 @@
-# OpenQPEP Core Protocol Changelog — Official Release `v1.3.0`
+# OpenQPEP Core Protocol Changelog — Official Release `v1.3.1`
+
+## Official Release `v1.3.1` (2026-12-03) — Constant-Time Binary Goppa Berlekamp-Massey Decoding (`CGM-8192` Hardening)
+
+- **Fixed-Iteration Branchless Classic McEliece Berlekamp-Massey Decoder (`calyx_qpep/codes/goppa_8192.py`, `calyx_qpep/native/csrc/goppa_c.c`, `include/openqpep.h`):**
+  - Replaced variable-iteration Extended Euclidean Patterson decoding (`_pinv`, `poly_inv_mod`, `while deg(r1) > t/2`, early-exit syndrome skip) in **both** Pure Python (`goppa_8192.py`) and Native C99 (`goppa_c.c`) with fixed-iteration, 100% branchless double-length Berlekamp-Massey decoding over $\Gamma(L, g) = \Gamma(L, g^2)$:
+    - Fixed $320 \times 64$ branchless double-length syndrome computation $s_i = \sum_j \text{syn}_j \cdot \alpha_j^i / g(\alpha_j)^2$.
+    - Fixed `64`-iteration branchless Berlekamp-Massey synthesis with zero data-dependent exits or variable loops.
+    - Fixed $33 \times 33$ branchless degree-$L$ reversal into fixed-length `sigma[0..32]` handling $\alpha = 0$ and all weights $0 \dots 32$ identically.
+    - Table-free branchless $\mathrm{GF}(2^{10})$ arithmetic (`_ct_gmul`, `_ct_gsq`, `_ct_ginv`, `_ct_peval`), fixed 1,024-point Chien search (`_ct_chien_search`), SWAR constant-time Hamming weight verification (`_ct_hamming_weight_bytes`, `ct_hamming_weight_128`), constant-time 1,024-element support permutation validator (`_ct_validate_support`), branchless syndrome re-encoding (`_ct_compute_syndrome`), and non-short-circuit bitwise FO confirmation (`ct_cmov`) with explicit secret scrubbing.
+  - Bumped `OPENQPEP_ABI_VERSION` to `0x00010301U` (`"1.3.1"`, `108/108` exported symbols, zero ABI breakage).
+- **Verification:** Added 6-test suite `tests/test_v131_goppa_ct.py` enforcing permanent AST structural invariance (zero `if`/`IfExp`/`while`/`break`/`continue`/`//`/`/`/`%` across all 12 CT decoder functions and zero `while`/Euclidean calls in C99), exhaustive `GF(2^10)` parity, exact recovery across all weights `0..32` (with and without $\alpha = 0$), uncorrectable weight `33..64` / garbage / tampered-support rejection, constant-time execution ratio & DudeCT timing audit, `make clean all test test-san test-san-portable`, 10/10 Native C99 + 10/10 Pure-Python Golden KATs, `84/84` `openqpep audit`, and `239/239` unit & AST tests.
+
+---
 
 ## Official Release `v1.3.0` (2026-11-29) — Phase 3 Launch: Stateless Multi-Layer FORS + XMSS Hypertree (`QHS-512 v2`)
 

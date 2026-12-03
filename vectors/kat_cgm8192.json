@@ -1,8 +1,8 @@
 {
   "schema": "openqpep-kat-v3",
   "family": "beyond_lwe",
-  "protocol_version": "OpenQPEP/1.3.0",
-  "universal_version": "1.3.0",
+  "protocol_version": "OpenQPEP/1.3.1",
+  "universal_version": "1.3.1",
   "suite_id": "CGM-8192",
   "suite_name": "Calyx Goppa-Monolith: CGM-8192 + QHS-512 (Binary Goppa Code-Based \u2014 HIGH-TIER HARDWARE ONLY)",
   "qlx_tier": "CGM-8192",
@@ -17,9 +17,9 @@
     "public_material_bytes": 37748,
     "public_material_sha3_512": "3549c34b7633ffd3f1014ee3b2a1c4961964ce9a0131d8f79b3cb1a7374cbd665f8b3249cdce74d31504bc5878c0b24c23fde3deec43a641dc706e8b48a8eba3",
     "ct_bytes": 996,
-    "ct_sha3_512": "312ffe44ef6e40249a92fa6c9d21a8c30a49bdbb07e63a89e9414562d6ddbeae5e6350891388b00c87596f18ea5a119a5a0fc7e36197bac8e0a6eac0ceb29dbc",
+    "ct_sha3_512": "ce82e852b42ef926e1e19d8a74f00fa613cbfca0a0a4fc2d3e58e153bace30546d0ae96e22e2dd80880cf06bc425cd0aca44e1643ca0e17ceaa92ab2606d4a2a",
     "sig_bytes": 4756,
-    "sig_sha3_512": "ab0d2a495de9f260d84ce8cb6ce052dfa623f8e8af0083fbd9f5d42332e8bd70c6604d7cddd4aa6c495c2c58f59e3bc2553f3e442a7e9bfda112dbe55c91c88f",
+    "sig_sha3_512": "6e24b88c276f80e7b3d9bf3a9707e058fc87cf98357c7f26e128a5772cf8e8a39259f3446c2ae8f534ca93b5689692f940059977508bec334e10c47d03d785a4",
     "qpkrf_roundtrip_verified": true,
     "decrypt_verified": true,
     "signature_verified": true

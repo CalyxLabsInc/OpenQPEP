@@ -1,8 +1,8 @@
 {
   "schema": "openqpep-kat-v3",
   "family": "structured_lattice",
-  "protocol_version": "OpenQPEP/1.3.0",
-  "universal_version": "1.3.0",
+  "protocol_version": "OpenQPEP/1.3.1",
+  "universal_version": "1.3.1",
   "suite_id": "QLX-768",
   "suite_name": "Calyx Velocity: QLX-768 + QVS-65 (High-Speed Mobile \u2014 All Devices)",
   "qlx_tier": "QLX-768",
@@ -39,7 +39,7 @@
     "key_hash": "37833B1D9939CA9B6D9542281D0D41FF5E8B90E1C5A28767EFA3BF66217FEB52",
     "wire_magic_hex": "895150450500",
     "wire_frame_bytes": 9021,
-    "wire_frame_sha3_512": "cfe42daee792d47c7ef95948cfcbe04d98bceb9bbc1be9eca84504d5a02220a7cb49957a593c6cf454ff10a047a445de5a8f349de4821117517d3b81df0b4769",
+    "wire_frame_sha3_512": "747b87cde1ac99cf56bd0b48a5a2c6e0eba7a6c9f6cfaa1f875ca6a927a950d4c69c0a3ad3f8fd4446de48ca09e05615d63069f8e8f05e24659391df2a5ed7c7",
     "wire_frame_prefix_hex": "89515045050001003d0ef68d6b9ab6ccfd853bb237066281f43c66634e032d11ba6d34a9522bdc0c9b70d79ac479318f29ed0ad938bdf9978d0d96823f203ac1",
     "cleartext_identity_headers_present": false
   }
